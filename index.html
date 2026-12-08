@@ -85,6 +85,12 @@ nav button{position:relative}
 @media (prefers-reduced-motion:reduce){.dot{animation:none}}
 .item .name{flex:1;background:none;border:0;text-align:left;padding:0;font-weight:600;overflow-wrap:anywhere}
 .item.done .name{color:var(--muted);text-decoration:line-through;font-weight:500}
+.qty{flex:none;display:flex;align-items:center;background:var(--soft);border-radius:999px;padding:2px}
+.qty button{width:26px;height:26px;border:0;background:none;border-radius:50%;padding:0;font-weight:800;font-size:1.05rem;line-height:1;color:var(--accent)}
+.qty button:active{background:var(--pastel)}
+.qty button:disabled{opacity:.3}
+.qty b{min-width:18px;text-align:center;font-size:.9rem;font-weight:800}
+.qtyd{flex:none;color:var(--muted);font-weight:700;font-size:.9rem}
 .x{flex:none;background:none;border:0;color:#B9CFC2;font-size:1.3rem;line-height:1;padding:4px 6px}
 .empty{color:var(--muted);padding:36px 10px;text-align:center;font-weight:600}
 .empty .big{display:block;font-size:2.6rem;margin-bottom:6px}
@@ -274,6 +280,8 @@ async function refresh(){
   try{
     const j=await api("/api/state");
     S.authed=true;S.budget=j.budget;S.items=j.items;S.tickets=j.tickets;S.loaded=true;
+    // quantités modifiées à l'instant mais pas encore envoyées : on garde la version locale
+    for(const it of S.items) if(QTY_PENDING[it.id]!=null) it.qty=QTY_PENDING[it.id];
     // On ne remplace pas une page qu'on est en train d'écrire (pas encore enregistrée)
     const rec={};for(const r of (j.recettes||[])) rec[r.day]=r.text;
     for(let d=0;d<7;d++) if(!REC_TIMERS[d]) S.recettes[d]=rec[d]||"";
@@ -422,6 +430,11 @@ function itemRow(it){
   return h("div",{class:"item"+(it.done?" done":"")+(urgent?" urgent":"")},
     h("button",{class:"check","aria-label":(it.done?"Décocher ":"Cocher ")+it.name,onclick:toggle}),
     h("button",{class:"name",onclick:toggle},urgent?h("span",{class:"dot","aria-label":"Urgent"}):null,it.name),
+    it.done?((it.qty||1)>1?h("span",{class:"qtyd num"},"×"+it.qty):null)
+      :h("div",{class:"qty",role:"group","aria-label":"Quantité de "+it.name},
+        h("button",{"aria-label":"Un de moins",disabled:(it.qty||1)<=1,onclick:()=>setQty(it,(it.qty||1)-1)},"−"),
+        h("b",{class:"num","aria-live":"polite"},it.qty||1),
+        h("button",{"aria-label":"Un de plus",disabled:(it.qty||1)>=99,onclick:()=>setQty(it,(it.qty||1)+1)},"+")),
     it.done?null:h("button",{class:"urg","aria-pressed":String(!!it.urgent),"aria-label":(it.urgent?"Retirer l’urgence de ":"Marquer urgent ")+it.name,title:"Urgent",onclick:()=>toggleUrgent(it)},"!"),
     h("button",{class:"x","aria-label":"Supprimer "+it.name,onclick:()=>delItem(it)},"×"));
 }
@@ -501,7 +514,10 @@ async function addItem(raw){
   const name=raw.trim();if(!name) return;
   const cat=S.manualCat||guessCat(name);
   S.draft="";S.manualCat=null;
-  S.items.push({id:"tmp"+Date.now(),name,cat,done:false});render();focusAdd();
+  // Article déjà dans la liste (pas encore coché) : on ajoute 1 à la quantité au lieu de le doubler
+  const deja=S.items.find(i=>!i.done&&norm(i.name)===norm(name)&&!String(i.id).startsWith("tmp"));
+  if(deja){render();focusAdd();setQty(deja,Math.min(99,(deja.qty||1)+1));toast("➕ "+deja.name+" : ×"+deja.qty);return}
+  S.items.push({id:"tmp"+Date.now(),name,cat,done:false,qty:1});render();focusAdd();
   try{await api("/api/items","POST",{name,cat})}catch(e){toast(e.message)}
   refresh();
 }
@@ -552,6 +568,20 @@ setTimeout(()=>{if(S.authed) abonnerNotifications()},3000);
 setInterval(()=>{if(S.authed&&document.visibilityState==="visible") refresh()},60000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.authed) refresh()});
 
+const QTY_TIMERS={},QTY_PENDING={};
+function setQty(it,q){
+  if(String(it.id).startsWith("tmp")) return;
+  it.qty=Math.max(1,Math.min(99,q));QTY_PENDING[it.id]=it.qty;render();
+  // on attend un peu avant d'envoyer, pour regrouper les appuis rapides sur + / −
+  clearTimeout(QTY_TIMERS[it.id]);
+  QTY_TIMERS[it.id]=setTimeout(async()=>{
+    delete QTY_TIMERS[it.id];
+    const q=QTY_PENDING[it.id];
+    try{await api("/api/items","PATCH",{id:it.id,qty:q})}catch(e){toast(e.message)}
+    if(QTY_PENDING[it.id]===q) delete QTY_PENDING[it.id];
+    refresh();
+  },500);
+}
 async function toggleUrgent(it){
   it.urgent=!it.urgent;render();
   try{await api("/api/items","PATCH",{id:it.id,urgent:it.urgent})}catch(e){toast(e.message);refresh()}
