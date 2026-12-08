@@ -38,6 +38,7 @@ async function db() {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
       ALTER TABLE items ADD COLUMN IF NOT EXISTS urgent BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE items ADD COLUMN IF NOT EXISTS qty INTEGER NOT NULL DEFAULT 1;
       CREATE TABLE IF NOT EXISTS push_subs (
         endpoint   TEXT PRIMARY KEY,
         sub        JSONB NOT NULL,
