@@ -50,6 +50,11 @@ async function db() {
         total      NUMERIC(10,2) NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      CREATE TABLE IF NOT EXISTS recettes (
+        day        SMALLINT PRIMARY KEY,
+        text       TEXT NOT NULL DEFAULT '',
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
     `).catch((e) => { ready = null; throw e; });
   }
   await ready;
