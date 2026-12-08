@@ -184,6 +184,20 @@ body{background:linear-gradient(180deg,#E4F6EA 0%,var(--bg) 340px) no-repeat,var
 .pace .e{font-size:1.2rem}
 .hello b{font-size:1.55rem;font-weight:600}
 .primary{border-radius:22px;background:linear-gradient(180deg,#3A9466,#2E7D55)}
+
+/* Recettes de la semaine : une page blanche par jour */
+.intro{color:var(--muted);font-weight:600;margin:-10px 4px 16px;font-size:.92rem}
+.page{position:relative;background:#fff;border-radius:22px;margin-bottom:14px;padding:14px 18px 10px 30px;box-shadow:0 6px 18px -12px rgba(23,51,38,.35)}
+.page::before{content:"";position:absolute;left:18px;top:14px;bottom:14px;border-left:2px solid #FFC9D6}
+.page.today{box-shadow:0 0 0 2.5px var(--accent),0 6px 18px -12px rgba(23,51,38,.35)}
+.page .day{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 2px}
+.page .day b{font-family:Fredoka,Manrope,sans-serif;font-weight:600;font-size:1.2rem}
+.page .day small{font-size:.75rem;font-weight:700;color:var(--muted)}
+.page .day .tag{background:var(--accent);color:#fff;border-radius:999px;padding:2px 10px;font-size:.75rem;font-weight:800}
+.page textarea{display:block;width:100%;min-height:96px;border:0;resize:none;background:transparent;padding:0;font:inherit;font-size:1rem;font-weight:500;color:var(--ink);
+  line-height:32px;background-image:linear-gradient(transparent 31px,var(--line) 31px,var(--line) 32px,transparent 32px);background-size:100% 32px;background-attachment:local;overflow:hidden}
+.page textarea:focus{outline:none}
+.page textarea::placeholder{color:#B9CFC2}
 </style>
 </head>
 <body>
@@ -192,6 +206,7 @@ body{background:linear-gradient(180deg,#E4F6EA 0%,var(--bg) 340px) no-repeat,var
   <button data-tab="budget"><span class="e">💰</span>Budget</button>
   <button data-tab="liste"><span class="e">📝</span><span>Liste<span class="count" id="count" hidden></span></span></button>
   <button data-tab="tickets"><span class="e">🧾</span>Tickets</button>
+  <button data-tab="recettes"><span class="e">🍳</span>Recettes</button>
 </div></nav>
 <input type="file" id="file" accept="image/*" hidden>
 <div id="sheetRoot"></div>
@@ -239,9 +254,10 @@ function h(tag,props,...kids){
   return el;
 }
 
-const TABS=["budget","liste","tickets"];
+const TABS=["budget","liste","tickets","recettes"];
+const JOURS=["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"];
 const S={authed:null,tab:TABS.includes(location.hash.slice(1))?location.hash.slice(1):"budget",
-  budget:300,items:[],tickets:[],loaded:false,viewMonth:curKey(),manualCat:null,draft:""};
+  budget:300,items:[],tickets:[],recettes:{},loaded:false,viewMonth:curKey(),manualCat:null,draft:""};
 
 /* ---------- API ---------- */
 let MON_ENDPOINT="";
@@ -258,8 +274,12 @@ async function refresh(){
   try{
     const j=await api("/api/state");
     S.authed=true;S.budget=j.budget;S.items=j.items;S.tickets=j.tickets;S.loaded=true;
+    // On ne remplace pas une page qu'on est en train d'écrire (pas encore enregistrée)
+    const rec={};for(const r of (j.recettes||[])) rec[r.day]=r.text;
+    for(let d=0;d<7;d++) if(!REC_TIMERS[d]) S.recettes[d]=rec[d]||"";
   }catch(e){if(S.authed!==false) toast(e.message)}
-  if(!document.querySelector(".scrim")) render();
+  const ecrit=document.activeElement&&document.activeElement.matches(".page textarea");
+  if(!document.querySelector(".scrim")&&!ecrit) render();
 }
 function toast(msg){
   const t=h("div",{class:"toast",role:"status"},msg);
@@ -313,7 +333,7 @@ function render(){
   majPastilleIcone(urgents);
   const keepFocus=document.activeElement&&document.activeElement.matches(".add input");
   app.replaceChildren();
-  if(S.tab==="budget") renderBudget(); else if(S.tab==="liste") renderListe(); else renderTickets();
+  if(S.tab==="budget") renderBudget(); else if(S.tab==="liste") renderListe(); else if(S.tab==="recettes") renderRecettes(); else renderTickets();
   if(keepFocus) focusAdd();
 }
 
@@ -426,6 +446,54 @@ function renderTickets(){
       h("div",null,h("span",null,"Dépensé"),h("b",{class:"num"},eur.format(spent))),
       h("div",{class:over?"over":null},h("span",null,over?"Dépassement":"Reste"),h("b",{class:"num"},eur.format(Math.abs(S.budget-spent))))),
     tix.length?h("div",{class:"card"},tix.map(ticketRow)):h("p",{class:"empty"},h("span",{class:"big"},"🧾"),"Aucun ticket ce mois-ci."));
+}
+
+/* ---------- Recettes de la semaine ---------- */
+const REC_TIMERS={};
+const grow=t=>{t.style.height="auto";t.style.height=Math.max(96,t.scrollHeight)+"px"};
+function lundiDeLaSemaine(){const d=new Date();d.setDate(d.getDate()-(d.getDay()+6)%7);return d}
+function renderRecettes(){
+  const auj=(new Date().getDay()+6)%7,lundi=lundiDeLaSemaine();
+  app.append(h("h2",null,"Nos recettes 🍳"),
+    h("p",{class:"intro"},"Une page par jour de la semaine. C’est enregistré tout seul, pour vous deux."));
+  const zones=[];
+  JOURS.forEach((nom,d)=>{
+    const date=new Date(lundi);date.setDate(lundi.getDate()+d);
+    const ta=h("textarea",{"aria-label":"Recettes du "+nom.toLowerCase(),placeholder:d===auj?"Qu’est-ce qu’on mange aujourd’hui ?":"Rien de prévu pour l’instant…",maxlength:"5000"});
+    ta.value=S.recettes[d]||"";
+    const etat=h("small",null,"");
+    ta.addEventListener("input",()=>{S.recettes[d]=ta.value;grow(ta);etat.textContent="…";planifier(d,etat)});
+    ta.addEventListener("blur",()=>{if(REC_TIMERS[d]){clearTimeout(REC_TIMERS[d]);saveRecette(d,etat)}});
+    zones.push(ta);
+    app.append(h("section",{class:"page"+(d===auj?" today":"")},
+      h("div",{class:"day"},h("b",null,nom+" ",h("small",null,date.getDate()+" "+MONTHS[date.getMonth()])),d===auj?h("span",{class:"tag"},"Aujourd’hui"):etat),
+      d===auj?etat:null,ta));
+  });
+  requestAnimationFrame(()=>zones.forEach(grow));
+  if(Object.values(S.recettes).some(t=>t&&t.trim())){
+    let sure=false;
+    const b=h("button",{class:"link"},"🧽 Tout effacer pour une nouvelle semaine");
+    b.onclick=async()=>{
+      if(!sure){sure=true;b.textContent="Appuie encore pour tout effacer";return}
+      for(const k in REC_TIMERS){clearTimeout(REC_TIMERS[k]);delete REC_TIMERS[k]}
+      S.recettes={};render();
+      try{await api("/api/recettes","DELETE")}catch(e){toast(e.message)}
+      refresh();
+    };
+    app.append(b);
+  }
+}
+function planifier(d,etat){
+  clearTimeout(REC_TIMERS[d]);
+  REC_TIMERS[d]=setTimeout(()=>saveRecette(d,etat),800);
+}
+async function saveRecette(d,etat){
+  const id=REC_TIMERS[d];
+  try{
+    await api("/api/recettes","PUT",{day:d,text:S.recettes[d]||""});
+    if(REC_TIMERS[d]===id) delete REC_TIMERS[d];
+    if(etat.isConnected){etat.textContent="Enregistré ✓";setTimeout(()=>{if(etat.textContent==="Enregistré ✓") etat.textContent=""},2000)}
+  }catch(e){if(REC_TIMERS[d]===id) delete REC_TIMERS[d];toast(e.message)}
 }
 
 /* ---------- Actions ---------- */
